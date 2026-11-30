@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbis Cinema · Direct Video</title>
+<style>
+body { margin:0; background:#10131e; color:#f2f4fa; font:24px sans-serif }
+main { max-width:1100px; margin:3vh auto; padding:0 32px }
+h1 { font-size:36px; margin:0 0 16px }
+video { display:block; width:100%; height:58vh; background:#08090e }
+form, nav { margin-top:16px }
+input, button { font:inherit; padding:8px 14px; color:inherit; background:#252d40; border:2px solid #56647a; border-radius:8px }
+input { width:65% }
+button { margin-right:6px }
+input:focus, button:focus { outline:3px solid #80e9d7 }
+p { color:#b9c6db; font-size:20px }
+</style>
+</head>
+<body>
+<main>
+<h1>Direct Video</h1>
+<video id="video" controls preload="none"></video>
+<nav aria-label="Playback">
+<button id="back" type="button">−10 sec</button>
+<button id="toggle" type="button">Play / Pause</button>
+<button id="forward" type="button">+10 sec</button>
+<button id="full" type="button">Fullscreen</button>
+</nav>
+<form id="source">
+<input type="url" id="url" aria-label="Direct video URL" placeholder="https://…/movie.mp4" required>
+<button type="submit">Open video</button>
+</form>
+<p id="status" role="status">Enter a direct video URL. Try H.264/AAC MP4 first.</p>
+</main>
+<script>
+(function () {
+    var video = document.getElementById('video');
+    var status = document.getElementById('status');
+    function seek(seconds) {
+        if (video.seekable.length) {
+            var start = video.seekable.start(0);
+            var end = video.seekable.end(video.seekable.length - 1);
+            video.currentTime = Math.max(start, Math.min(end, video.currentTime + seconds));
+        }
+    }
+    function play() {
+        if (!video.getAttribute('src')) return;
+        var result = video.play();
+        if (result && result.catch) result.catch(function () {
+            if (!video.error) status.textContent = 'Playback did not start. Try Play / Pause.';
+        });
+    }
+    document.getElementById('source').onsubmit = function (event) {
+        event.preventDefault();
+        var url = document.getElementById('url').value.trim();
+        if (!/^https?:\/\//i.test(url)) {
+            status.textContent = 'Use an HTTP or HTTPS video URL.';
+            return;
+        }
+        status.textContent = 'Opening video…';
+        video.src = url;
+        play();
+    };
+    document.getElementById('back').onclick = function () { seek(-10); };
+    document.getElementById('forward').onclick = function () { seek(10); };
+    document.getElementById('toggle').onclick = function () {
+        if (video.paused) play();
+        else video.pause();
+    };
+    document.getElementById('full').onclick = function () {
+        var fullscreen = video.webkitEnterFullscreen || video.webkitEnterFullScreen ||
+                         video.requestFullscreen || video.webkitRequestFullscreen;
+        if (fullscreen) {
+            try {
+                var result = fullscreen.call(video);
+                if (result && result.catch) result.catch(fullscreenUnavailable);
+            } catch (error) { fullscreenUnavailable(); }
+        } else fullscreenUnavailable();
+    };
+    function fullscreenUnavailable() {
+        status.textContent = 'Fullscreen is unavailable in this browser. Try the video’s built-in controls.';
+    }
+    video.onwaiting = function () { status.textContent = 'Buffering…'; };
+    video.onplaying = function () { status.textContent = 'Playing'; };
+    video.onpause = function () {
+        if (!video.ended && video.getAttribute('src')) status.textContent = 'Paused';
+    };
+    video.onended = function () { status.textContent = 'Finished'; };
+    video.onerror = function () {
+        status.textContent = 'Could not play this URL. Check the file, codec and server.';
+    };
+}());
+</script>
+</body>
+</html>

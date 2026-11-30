@@ -20,10 +20,13 @@ mkdir -p build/stage/sce_sys/about build/stage/sce_module
 export DOTNET_BUNDLE_EXTRACT_BASE_DIR="${DOTNET_BUNDLE_EXTRACT_BASE_DIR:-$PWD/build/dotnet}"
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 python3 art.py build/stage
+cp player.html build/stage/assets/
 "$clang" --target=x86_64-pc-freebsd12-elf -isysroot "$sdk" -isystem "$sdk/include" \
     -std=gnu11 -Wall -Wextra -Werror -O2 -fPIC -funwind-tables -c main.c -o build/main.o
+"$clang" --target=x86_64-pc-freebsd12-elf -isysroot "$sdk" -isystem "$sdk/include" \
+    -std=gnu11 -Wall -Wextra -Werror -O2 -fPIC -funwind-tables -c player_server.c -o build/player_server.o
 "$lld" -m elf_x86_64 -pie --script "$sdk/link.x" --eh-frame-hdr -L"$sdk/lib" \
-    -o build/eboot.elf "$sdk/lib/crt1.o" build/main.o -lc -lkernel -lScePad -lSceVideoOut \
+    -o build/eboot.elf "$sdk/lib/crt1.o" build/main.o build/player_server.o -lc -lkernel -lScePad -lSceVideoOut \
     -lSceUserService -lSceSysmodule -lSceSystemService -lSceCommonDialog -lSceWebBrowserDialog
 "$tools/create-fself" -in=build/eboot.elf -out=build/eboot.oelf --eboot=build/stage/eboot.bin \
     --paid 0x3800000000000011
@@ -49,7 +52,7 @@ string TITLE_ID 12 "$title_id"
 string VERSION 8 "$sfo_version"
 
 "$tools/create-gp4" -out=pkg.gp4 --content-id="$content_id" \
-    --files="eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_sys/about/right.sprx assets/menu.rgba sce_module/libc.prx sce_module/libSceFios2.prx"
+    --files="eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_sys/about/right.sprx assets/menu.rgba assets/player.html sce_module/libc.prx sce_module/libSceFios2.prx"
 "$pkg" pkg_build pkg.gp4 ..
 "$pkg" pkg_validate "../$content_id.pkg"
 mv "../$content_id.pkg" ../"Orbis-Cinema-PS4-v${version}.pkg"

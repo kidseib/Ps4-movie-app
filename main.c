@@ -1,4 +1,5 @@
 #include "browser.h"
+#include "player_server.h"
 #include <orbis/Pad.h>
 #include <orbis/Sysmodule.h>
 #include <orbis/SystemService.h>
@@ -9,15 +10,16 @@
 #include <string.h>
 
 enum { WIDTH = 1280, HEIGHT = 720 };
-enum { CNO, FLI, FMHY, SOURCE_COUNT };
+enum { CNO, FLI, DIRECT_VIDEO, CNO_CLASSIC, FMHY, SOURCE_COUNT };
 enum { DEFAULT_MODE = 1, CUSTOM_MODE = 2 };
 enum { EXIT_CONTROL = 1, RELOAD_CONTROL = 2, BACK_CONTROL = 4, FORWARD_CONTROL = 8 };
 
 static const char *const urls[SOURCE_COUNT] = {
-    "https://cno.to/", "https://fli.cx/", "https://fmhy.net/video"
+    "https://beta.cno.to/", "https://fli.cx/", PLAYER_URL,
+    "https://cno.to/?classic=1", "https://fmhy.net/video"
 };
 
-static int show_website(int user, const char *url) {
+static int show_browser(int user, const char *url) {
     int status = sceWebBrowserDialogInitialize();
     if (status < 0) return status;
 
@@ -41,7 +43,10 @@ static int show_website(int user, const char *url) {
     }
     if (status >= 0) {
         OrbisCommonDialogStatus state;
+        unsigned frames = 0;
         do {
+            player_server_poll();
+            if (++frames % 60 == 0) sceSystemServiceTickVideoPlayback();
             sceKernelUsleep(16000);
             state = sceWebBrowserDialogUpdateStatus();
         } while (state == ORBIS_COMMON_DIALOG_STATUS_RUNNING ||
@@ -52,6 +57,13 @@ static int show_website(int user, const char *url) {
         }
     }
     sceWebBrowserDialogTerminate();
+    return status;
+}
+
+static int open_source(int user, int source) {
+    if (source == DIRECT_VIDEO && player_server_start() < 0) return -1;
+    int status = show_browser(user, urls[source]);
+    if (source == DIRECT_VIDEO) player_server_stop();
     return status;
 }
 
@@ -138,7 +150,7 @@ int main(void) {
             } else if (!error && (pressed & ORBIS_PAD_BUTTON_RIGHT)) {
                 selected = (selected + 1) % SOURCE_COUNT;
             } else if (!error && (pressed & ORBIS_PAD_BUTTON_CROSS)) {
-                error = browser_module < 0 || show_website(user, urls[selected]) < 0;
+                error = browser_module < 0 || open_source(user, selected) < 0;
                 visible = -1;
                 previous = UINT32_MAX;
             }
