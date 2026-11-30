@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+: "${OO_PS4_TOOLCHAIN:?Set OO_PS4_TOOLCHAIN to the OpenOrbis SDK directory}"
+sdk="$(realpath "$OO_PS4_TOOLCHAIN")"
+tools="$sdk/bin/linux"
+clang="${CLANG:-clang}"
+lld="${LLD:-ld.lld}"
+title_id=OCIN00001
+content_id=IV0000-OCIN00001_00-ORBISCINEMA00001
+version=01.00
+
+mkdir -p build/stage/sce_sys/about build/stage/sce_module
+export DOTNET_BUNDLE_EXTRACT_BASE_DIR="${DOTNET_BUNDLE_EXTRACT_BASE_DIR:-$PWD/build/dotnet}"
+export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+python3 art.py build/stage
+"$clang" --target=x86_64-pc-freebsd12-elf -isysroot "$sdk" -isystem "$sdk/include" \
+    -std=gnu11 -Wall -Wextra -Werror -O2 -fPIC -funwind-tables -c main.c -o build/main.o
+"$lld" -m elf_x86_64 -pie --script "$sdk/link.x" --eh-frame-hdr -L"$sdk/lib" \
+    -o build/eboot.elf "$sdk/lib/crt1.o" build/main.o -lc -lkernel -lScePad -lSceVideoOut \
+    -lSceUserService -lSceSysmodule -lSceSystemService -lSceCommonDialog -lSceWebBrowserDialog
+"$tools/create-fself" -in=build/eboot.elf -out=build/eboot.oelf --eboot=build/stage/eboot.bin \
+    --paid 0x3800000000000011
+cp "$sdk/samples/hello_world/sce_sys/about/right.sprx" build/stage/sce_sys/about/
+cp "$sdk/samples/hello_world/sce_module/"{libc,libSceFios2}.prx build/stage/sce_module/
+cd build/stage
+pkg="$tools/PkgTool.Core"
+sfo=sce_sys/param.sfo
+rm -f "$sfo" "../$content_id.pkg"
+"$pkg" sfo_new "$sfo"
+
+integer() { "$pkg" sfo_setentry "$sfo" "$1" --type Integer --maxsize 4 --value "$2"; }
+string() { "$pkg" sfo_setentry "$sfo" "$1" --type Utf8 --maxsize "$2" --value "$3"; }
+integer APP_TYPE 1
+integer ATTRIBUTE 0
+integer DOWNLOAD_DATA_SIZE 0
+integer SYSTEM_VER 0
+string APP_VER 8 "$version"
+string CATEGORY 4 gd
+string CONTENT_ID 48 "$content_id"
+string TITLE 128 "Orbis Cinema"
+string TITLE_ID 12 "$title_id"
+string VERSION 8 "$version"
+
+"$tools/create-gp4" -out=pkg.gp4 --content-id="$content_id" \
+    --files="eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_sys/about/right.sprx assets/menu.rgba sce_module/libc.prx sce_module/libSceFios2.prx"
+"$pkg" pkg_build pkg.gp4 ..
+"$pkg" pkg_validate "../$content_id.pkg"
+mv "../$content_id.pkg" ../Orbis-Cinema-PS4-v1.0.0.pkg
