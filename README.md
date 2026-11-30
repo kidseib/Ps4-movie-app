@@ -17,7 +17,7 @@ This package passed OpenOrbis validation. Launch, controller input and playback 
 
 ## Native playback
 
-- **USB Video** opens `movie.mp4` from the root of your USB drive. Start with the 30-second test clip from the beta release, or use an H.264/AAC MP4 of your own with the same filename.
+- **USB Video** scans the root of your USB drive for readable MP4 files, including uppercase extensions. It prefers `movie.mp4` when present and otherwise opens the first readable match in drive and filename order. Use an H.264/AAC MP4 to test.
 - **Network Video** reads the first line of `orbis-url.txt` from the root of a USB drive. Put a direct HTTP or HTTPS MP4 URL there. For a comparison, serve the same test clip from a PC or media server on your LAN. Keep the USB plugged in so the app can read the URL. This route depends on your console's AvPlayer accepting the URL and is experimental.
 - **Cross** pauses or resumes. **Left / Right** seeks in 10-second steps while playing. **Circle** returns to the source menu.
 

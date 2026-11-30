@@ -11,7 +11,7 @@
 #include <string.h>
 
 enum { USB, NETWORK, CNO, FLI, DIRECT_VIDEO, CNO_CLASSIC, FMHY, SOURCE_COUNT };
-enum { SOURCE_ERROR = SOURCE_COUNT, USB_MISSING, URL_MISSING, VIDEO_ERROR,
+enum { SOURCE_ERROR = SOURCE_COUNT, USB_MISSING, USB_NOT_VISIBLE, URL_MISSING, VIDEO_ERROR,
        FIRST_PLAYBACK_SCREEN, ART_COUNT = FIRST_PLAYBACK_SCREEN + PLAYBACK_SCREEN_COUNT,
        BUFFER_COUNT = ART_COUNT + 2 };
 enum { DEFAULT_MODE = 1, CUSTOM_MODE = 2 };
@@ -163,6 +163,7 @@ int main(void) {
                 if (selected == USB || selected == NETWORK) {
                     enum PlaybackResult result = play_native(&playback, selected == NETWORK);
                     if (result == PLAYBACK_MISSING) error = selected == USB ? USB_MISSING : URL_MISSING;
+                    else if (result == PLAYBACK_NO_USB) error = USB_NOT_VISIBLE;
                     else if (result == PLAYBACK_ERROR) error = VIDEO_ERROR;
                 } else if (browser_module < 0 || open_source(user, selected) < 0) {
                     error = SOURCE_ERROR;

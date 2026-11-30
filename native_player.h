@@ -5,8 +5,7 @@
 enum { VIDEO_WIDTH = 1280, VIDEO_HEIGHT = 720 };
 
 enum PlaybackScreen {
-    PLAYBACK_OPENING,
-    PLAYBACK_BUFFERING,
+    PLAYBACK_LOADING,
     PLAYBACK_PAUSED,
     PLAYBACK_SCREEN_COUNT
 };
@@ -14,6 +13,7 @@ enum PlaybackScreen {
 enum PlaybackResult {
     PLAYBACK_DONE,
     PLAYBACK_MISSING,
+    PLAYBACK_NO_USB,
     PLAYBACK_ERROR
 };
 

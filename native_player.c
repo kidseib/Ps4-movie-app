@@ -7,9 +7,11 @@
 #include <orbis/SystemService.h>
 #include <orbis/VideoOut.h>
 #include <orbis/libkernel.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 enum { PATH_SIZE = 2048, GRAIN = 1024, OUTPUT_RATE = 48000, DIRECT_ALIGNMENT = 0x200000 };
@@ -57,14 +59,52 @@ static void deallocate_texture(void *context, void *memory) {
     sceKernelReleaseDirectMemory(header.offset, header.size);
 }
 
-static bool find_source(char path[PATH_SIZE], int network) {
+static bool readable_movie(const char *path) {
+    struct stat info;
+    if (stat(path, &info) < 0 || !S_ISREG(info.st_mode)) return false;
+    FILE *file = fopen(path, "rb");
+    if (!file) return false;
+    bool readable = fgetc(file) != EOF;
+    fclose(file);
+    return readable;
+}
+
+static enum PlaybackResult find_usb_movie(char path[PATH_SIZE]) {
+    bool mount_visible = false;
+    path[0] = 0;
     for (int usb = 0; usb < 8; ++usb) {
-        snprintf(path, PATH_SIZE, "/mnt/usb%d/%s", usb, network ? "orbis-url.txt" : "movie.mp4");
-        if (!network) {
-            struct stat info;
-            if (stat(path, &info) == 0 && S_ISREG(info.st_mode) && info.st_size > 0) return true;
-            continue;
+        char root[32];
+        char candidate[PATH_SIZE];
+        snprintf(root, sizeof(root), "/mnt/usb%d", usb);
+        snprintf(candidate, sizeof(candidate), "%s/movie.mp4", root);
+        if (readable_movie(candidate)) {
+            strcpy(path, candidate);
+            return PLAYBACK_DONE;
         }
+
+        DIR *directory = opendir(root);
+        if (!directory) continue;
+        mount_visible = true;
+        const struct dirent *entry;
+        while ((entry = readdir(directory))) {
+            const char *name = entry->d_name;
+            size_t length = strlen(name);
+            if (name[0] == '.' || length <= 4 || strcasecmp(name + length - 4, ".mp4") != 0)
+                continue;
+            int written = snprintf(candidate, sizeof(candidate), "%s/%s", root, name);
+            if (written < 0 || (size_t)written >= sizeof(candidate)) continue;
+            if ((!path[0] || strcmp(candidate, path) < 0) && readable_movie(candidate))
+                strcpy(path, candidate);
+        }
+        closedir(directory);
+    }
+    if (path[0]) return PLAYBACK_DONE;
+    return mount_visible ? PLAYBACK_MISSING : PLAYBACK_NO_USB;
+}
+
+static bool find_network_source(char path[PATH_SIZE]) {
+    for (int usb = 0; usb < 8; ++usb) {
+        snprintf(path, PATH_SIZE, "/mnt/usb%d/orbis-url.txt", usb);
         FILE *file = fopen(path, "rb");
         if (!file) continue;
         char *line = fgets(path, PATH_SIZE, file);
@@ -173,8 +213,13 @@ static void output_audio(int port, AudioGrain *grain, const AvAudioFrame *frame)
 
 enum PlaybackResult play_native(const PlaybackOutput *output, int network) {
     char path[PATH_SIZE];
-    if (!find_source(path, network)) return PLAYBACK_MISSING;
-    show(output, output->first_screen + PLAYBACK_OPENING);
+    if (network) {
+        if (!find_network_source(path)) return PLAYBACK_MISSING;
+    } else {
+        enum PlaybackResult discovery = find_usb_movie(path);
+        if (discovery != PLAYBACK_DONE) return discovery;
+    }
+    show(output, output->first_screen + PLAYBACK_LOADING);
 
     static bool av_loaded;
     if (!av_loaded) {
@@ -202,7 +247,7 @@ enum PlaybackResult play_native(const PlaybackOutput *output, int network) {
     enum PlaybackResult result = PLAYBACK_DONE;
     int video_frame = output->first_screen + PLAYBACK_SCREEN_COUNT;
     const int first_video = video_frame;
-    int showing = output->first_screen + PLAYBACK_OPENING;
+    int showing = output->first_screen + PLAYBACK_LOADING;
     uint32_t buttons = UINT32_MAX;
     bool paused = false, started = false;
     uint64_t last_picture = sceKernelGetProcessTime();
@@ -269,7 +314,7 @@ enum PlaybackResult play_native(const PlaybackOutput *output, int network) {
                 result = PLAYBACK_ERROR;
                 break;
             }
-            const int buffering = output->first_screen + PLAYBACK_BUFFERING;
+            const int buffering = output->first_screen + PLAYBACK_LOADING;
             if (now - last_picture > 2500000 && showing != buffering) {
                 show(output, buffering);
                 showing = buffering;

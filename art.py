@@ -14,7 +14,7 @@ def font(size, bold=False):
 
 
 sources = [
-    ("USB Video", "movie.mp4"),
+    ("USB Video", "Play an MP4 from USB"),
     ("Network Video", "orbis-url.txt"),
     ("CNO Beta", "New interface"),
     ("Fli", "fli.cx"),
@@ -24,11 +24,11 @@ sources = [
 ]
 screens = [
     ("Couldn't open this source", "Circle   Return to sources"),
-    ("No USB movie found", "Put movie.mp4 in the root of the USB drive."),
+    ("No readable MP4 found", "The app can see USB. Check that the file ends in .mp4."),
+    ("USB drive unavailable", "Reconnect the drive or try the other USB port."),
     ("No network URL found", "Put a direct HTTP(S) MP4 URL in orbis-url.txt on USB."),
     ("Couldn't play this video", "Try an H.264/AAC MP4. Circle   Return to sources"),
-    ("Opening video…", "Circle   Return to sources"),
-    ("Waiting for video…", "Circle   Return to sources"),
+    ("Loading video…", "Circle   Return to sources"),
     ("Paused", "Cross   Resume        Circle   Return to sources"),
 ]
 
@@ -57,7 +57,7 @@ with (out / "assets/menu.rgba").open("wb") as raw:
             title, detail = screens[selected - len(sources)]
             draw.text((640, 304), title, font=font(44, True), fill="#f2f4fa", anchor="mm")
             draw.text((640, 386), detail, font=font(25), fill="#afb9cf", anchor="mm")
-            if selected - len(sources) in (1, 2):
+            if selected - len(sources) in (1, 2, 3):
                 draw.text((640, 451), "Circle   Return to sources",
                           font=font(21), fill="#afb9cf", anchor="mm")
         raw.write(image.tobytes())
