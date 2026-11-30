@@ -35,6 +35,8 @@ screens = [
     ("Decoder returned no video frame", "A3   Circle   Back"),
     ("Unexpected decoded frame layout", "A4   Circle   Back"),
     ("Display could not present video", "A5   Circle   Back"),
+    ("Source never became ready", "A6   Circle   Back"),
+    ("Player could not start the tracks", "A7   Circle   Back"),
 ]
 
 with (out / "assets/menu.rgba").open("wb") as raw:

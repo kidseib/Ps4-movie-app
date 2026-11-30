@@ -22,7 +22,7 @@ export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 python3 art.py build/stage
 cp player.html build/stage/assets/
 ffmpeg -hide_banner -loglevel error -y \
-    -f lavfi -i 'testsrc2=size=640x360:rate=30' -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
+    -f lavfi -i 'testsrc2=size=640x352:rate=30' -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
     -t 20 -c:v libx264 -pix_fmt yuv420p -profile:v main -level 3.1 -crf 28 \
     -c:a aac -ac 2 -b:a 96k -movflags +faststart build/stage/assets/test.mp4
 for source in main player_server native_player; do

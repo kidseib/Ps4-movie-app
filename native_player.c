@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <stdio.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -256,6 +257,49 @@ static uint64_t media_size(void *context) {
     return file->length;
 }
 
+static void playback_event(void *context, int32_t event, int32_t source, void *detail) {
+    (void)source;
+    (void)detail;
+    if (event == AV_EVENT_READY)
+        atomic_store_explicit((atomic_bool *)context, true, memory_order_release);
+}
+
+static bool start_local_streams(AvHandle player) {
+    int count = sceAvPlayerStreamCount(player);
+    if (count <= 0 || count > 128) return false;
+
+    int video = -1;
+    int audio = -1;
+    for (int i = 0; i < count; ++i) {
+        AvStream info = {0};
+        if (sceAvPlayerGetStreamInfo(player, (uint32_t)i, &info) < 0) continue;
+        if (info.type == AV_STREAM_VIDEO && video < 0) video = i;
+        if (info.type == AV_STREAM_AUDIO && audio < 0) audio = i;
+    }
+    if (video < 0 || sceAvPlayerEnableStream(player, (uint32_t)video) < 0) return false;
+    if (audio >= 0) sceAvPlayerEnableStream(player, (uint32_t)audio);
+    return sceAvPlayerStart(player) >= 0;
+}
+
+static bool get_video_frame(AvHandle player, AvVideoFrame *frame, bool test_fallback) {
+    if (sceAvPlayerGetVideoDataEx(player, frame) && frame->data) return true;
+    if (!test_fallback) return false;
+
+    // The bundled clip uses dimensions aligned to the decoder's pitch and
+    // height requirements. The basic API cannot describe padding for other media.
+    AvBasicVideoFrame basic = {0};
+    if (!sceAvPlayerGetVideoData(player, &basic) || !basic.data ||
+        basic.width != 640 || basic.height != 352) return false;
+    *frame = (AvVideoFrame){0};
+    frame->data = basic.data;
+    frame->timestamp = basic.timestamp;
+    frame->detail.video.width = basic.width;
+    frame->detail.video.height = basic.height;
+    frame->detail.video.pitch = basic.width;
+    frame->detail.video.luma_bits = frame->detail.video.chroma_bits = 8;
+    return true;
+}
+
 enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSource source) {
     char path[PATH_SIZE];
     if (source == PLAY_FROM_NETWORK) {
@@ -278,14 +322,18 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
         av_loaded = true;
     }
     LocalMedia file = { .path = path, .fd = -1 };
+    atomic_bool source_ready = ATOMIC_VAR_INIT(false);
+    const bool manual = source != PLAY_FROM_NETWORK;
     AvInit init = {
         .memory = {NULL, allocate, deallocate, allocate_texture, deallocate},
         .priority = 0x2bc,
         .buffers = 4,
-        .autostart = true,
+        .autostart = !manual,
         .language = "eng",
     };
-    if (source != PLAY_FROM_NETWORK) {
+    if (manual) {
+        init.events.context = &source_ready;
+        init.events.notify = playback_event;
         if (media_open(&file, path) < 0) return PLAYBACK_SOURCE_ERROR;
         init.files.context = &file;
         init.files.open = media_open;
@@ -318,7 +366,9 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
     bool paused = false, started = false;
     uint64_t last_picture = sceKernelGetProcessTime();
     uint64_t last_tick = last_picture;
-    enum PlaybackResult frame_failure = PLAYBACK_FRAME_ERROR;
+    enum PlaybackResult frame_failure = manual ? PLAYBACK_READY_ERROR : PLAYBACK_FRAME_ERROR;
+    bool waiting_for_source = manual;
+    const uint64_t source_started = last_picture;
 
     for (;;) {
         OrbisPadData pad = {0};
@@ -360,9 +410,24 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
             sceSystemServiceTickVideoPlayback();
             last_tick = now;
         }
-        if (!paused) {
+        if (waiting_for_source &&
+            atomic_load_explicit(&source_ready, memory_order_acquire)) {
+            if (!start_local_streams(player)) {
+                result = PLAYBACK_START_ERROR;
+                break;
+            }
+            waiting_for_source = false;
+            last_picture = now;
+            frame_failure = PLAYBACK_FRAME_ERROR;
+        }
+        if (waiting_for_source && now - source_started > 10000000) {
+            result = PLAYBACK_READY_ERROR;
+            break;
+        }
+        if (!paused && !waiting_for_source) {
             AvVideoFrame frame = {0};
-            if (sceAvPlayerGetVideoDataEx(player, &frame) && frame.data) {
+            if (get_video_frame(player, &frame, source == PLAY_TEST_CLIP &&
+                                now - source_started > 750000)) {
                 frame_failure = PLAYBACK_OUTPUT_ERROR;
                 if (sceVideoOutIsFlipPending(output->video) <= 0) {
                     int candidate = video_frame == first_video ? first_video + 1 : first_video;

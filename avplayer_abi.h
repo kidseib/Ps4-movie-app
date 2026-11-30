@@ -65,6 +65,24 @@ typedef struct {
     } detail;
 } AvVideoFrame;
 
+typedef struct {
+    const uint8_t *data;
+    uint32_t reserved;
+    uint64_t timestamp;
+    uint32_t width, height;
+    float aspect;
+    uint8_t language[4];
+} AvBasicVideoFrame;
+
+typedef struct {
+    uint32_t type, reserved;
+    uint8_t details[16];
+    uint64_t duration, start;
+} AvStream;
+
+enum { AV_STREAM_VIDEO = 0, AV_STREAM_AUDIO = 1, AV_EVENT_READY = 2 };
+_Static_assert(sizeof(AvBasicVideoFrame) == 40 && sizeof(AvStream) == 40, "AvPlayer stream ABI");
+
 _Static_assert(sizeof(AvInit) == 120 && offsetof(AvInit, language) == 112, "AvPlayer init ABI");
 _Static_assert(sizeof(AvAudioFrame) == 40 && offsetof(AvAudioFrame, timestamp) == 16, "AvPlayer audio ABI");
 _Static_assert(sizeof(AvVideoFrame) == 104 && offsetof(AvVideoFrame, detail.video.pitch) == 60, "AvPlayer video ABI");
@@ -79,3 +97,9 @@ uint64_t sceAvPlayerCurrentTime(AvHandle player);
 bool sceAvPlayerIsActive(AvHandle player);
 bool sceAvPlayerGetVideoDataEx(AvHandle player, AvVideoFrame *frame);
 bool sceAvPlayerGetAudioData(AvHandle player, AvAudioFrame *frame);
+
+int32_t sceAvPlayerStreamCount(AvHandle player);
+int32_t sceAvPlayerGetStreamInfo(AvHandle player, uint32_t index, AvStream *stream);
+int32_t sceAvPlayerEnableStream(AvHandle player, uint32_t index);
+int32_t sceAvPlayerStart(AvHandle player);
+bool sceAvPlayerGetVideoData(AvHandle player, AvBasicVideoFrame *frame);
