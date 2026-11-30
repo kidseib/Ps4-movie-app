@@ -148,7 +148,12 @@ int main(void) {
         if (scePadReadState(pad, &input) >= 0 && input.connected) {
             const uint32_t pressed = input.buttons & ~previous;
             previous = input.buttons;
-            if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
+            if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) &&
+                (error < 0 || error == USB_NOT_VISIBLE || error == USB_MISSING)) {
+                error = play_native(&playback, PLAY_TEST_CLIP) == PLAYBACK_ERROR ? VIDEO_ERROR : -1;
+                visible = -1;
+                previous = UINT32_MAX;
+            } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
                 if (error < 0) break;
                 error = -1;
             } else if (error < 0 && (pressed & ORBIS_PAD_BUTTON_LEFT)) {
@@ -161,7 +166,8 @@ int main(void) {
                 selected += 4;
             } else if (error < 0 && (pressed & ORBIS_PAD_BUTTON_CROSS)) {
                 if (selected == USB || selected == NETWORK) {
-                    enum PlaybackResult result = play_native(&playback, selected == NETWORK);
+                    enum PlaybackSource source = selected == USB ? PLAY_FROM_USB : PLAY_FROM_NETWORK;
+                    enum PlaybackResult result = play_native(&playback, source);
                     if (result == PLAYBACK_MISSING) error = selected == USB ? USB_MISSING : URL_MISSING;
                     else if (result == PLAYBACK_NO_USB) error = USB_NOT_VISIBLE;
                     else if (result == PLAYBACK_ERROR) error = VIDEO_ERROR;

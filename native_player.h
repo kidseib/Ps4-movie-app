@@ -26,4 +26,6 @@ typedef struct {
     int64_t *flip;
 } PlaybackOutput;
 
-enum PlaybackResult play_native(const PlaybackOutput *output, int network);
+enum PlaybackSource { PLAY_FROM_USB, PLAY_FROM_NETWORK, PLAY_TEST_CLIP };
+
+enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSource source);

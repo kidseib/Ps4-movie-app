@@ -51,13 +51,16 @@ with (out / "assets/menu.rgba").open("wb") as raw:
                                        width=4 if focused else 2)
                 draw.text((x + 18, y + 27), name, font=font(26, True), fill="#f2f4fa")
                 draw.text((x + 18, y + 75), label, font=font(18), fill="#bec9dc")
-            draw.text((80, 622), "D-pad   Choose        Cross   Open / Pause        Left / Right   Seek in video        Circle   Back",
+            draw.text((80, 622), "D-pad   Choose        Cross   Open        Triangle   Play test clip        Circle   Back",
                       font=font(21), fill="#afb9cf")
         else:
             title, detail = screens[selected - len(sources)]
             draw.text((640, 304), title, font=font(44, True), fill="#f2f4fa", anchor="mm")
             draw.text((640, 386), detail, font=font(25), fill="#afb9cf", anchor="mm")
-            if selected - len(sources) in (1, 2, 3):
+            if selected - len(sources) in (1, 2):
+                draw.text((640, 451), "Triangle   Play test clip        Circle   Return to sources",
+                          font=font(21), fill="#afb9cf", anchor="mm")
+            elif selected - len(sources) == 3:
                 draw.text((640, 451), "Circle   Return to sources",
                           font=font(21), fill="#afb9cf", anchor="mm")
         raw.write(image.tobytes())

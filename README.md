@@ -17,6 +17,8 @@ This package passed OpenOrbis validation. Launch, controller input and playback 
 
 ## Native playback
 
+Press **Triangle** from the source menu or a USB error screen to play a 20-second test clip bundled inside the app. It runs through the same native player as USB Video and needs no USB drive or network connection. Check for a moving picture and a steady tone.
+
 - **USB Video** scans the root of your USB drive for readable MP4 files, including uppercase extensions. It prefers `movie.mp4` when present and otherwise opens the first readable match in drive and filename order. Use an H.264/AAC MP4 to test.
 - **Network Video** reads the first line of `orbis-url.txt` from the root of a USB drive. Put a direct HTTP or HTTPS MP4 URL there. For a comparison, serve the same test clip from a PC or media server on your LAN. Keep the USB plugged in so the app can read the URL. This route depends on your console's AvPlayer accepting the URL and is experimental.
 - **Cross** pauses or resumes. **Left / Right** seeks in 10-second steps while playing. **Circle** returns to the source menu.
@@ -54,7 +56,7 @@ The application opens the original websites directly, so the site controls and v
 
 ### Build on Linux
 
-Install Clang, LLD, Python 3 with Pillow, and DejaVu Sans fonts. Extract [OpenOrbis v0.5.4](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/tag/v0.5.4). Its bundled PkgTool.Core requires OpenSSL 1.1 at runtime. On newer distributions, use a compatible user-space library directory.
+Install Clang, LLD, Python 3 with Pillow, DejaVu Sans fonts, and FFmpeg with libx264 and AAC encoding. Extract [OpenOrbis v0.5.4](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/tag/v0.5.4). Its bundled PkgTool.Core requires OpenSSL 1.1 at runtime. On newer distributions, use a compatible user-space library directory.
 
 ```sh
 export OO_PS4_TOOLCHAIN=/absolute/path/to/OpenOrbis/PS4Toolchain

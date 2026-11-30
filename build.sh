@@ -21,6 +21,10 @@ export DOTNET_BUNDLE_EXTRACT_BASE_DIR="${DOTNET_BUNDLE_EXTRACT_BASE_DIR:-$PWD/bu
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 python3 art.py build/stage
 cp player.html build/stage/assets/
+ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i 'testsrc2=size=640x360:rate=30' -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
+    -t 20 -c:v libx264 -pix_fmt yuv420p -profile:v main -level 3.1 -crf 28 \
+    -c:a aac -ac 2 -b:a 96k -movflags +faststart build/stage/assets/test.mp4
 for source in main player_server native_player; do
     "$clang" --target=x86_64-pc-freebsd12-elf -isysroot "$sdk" -isystem "$sdk/include" \
         -std=gnu11 -Wall -Wextra -Werror -O2 -fPIC -funwind-tables -c "$source.c" -o "build/$source.o"
@@ -52,7 +56,7 @@ string TITLE_ID 12 "$title_id"
 string VERSION 8 "$sfo_version"
 
 "$tools/create-gp4" -out=pkg.gp4 --content-id="$content_id" \
-    --files="eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_sys/about/right.sprx assets/menu.rgba assets/player.html sce_module/libc.prx sce_module/libSceFios2.prx"
+    --files="eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_sys/about/right.sprx assets/menu.rgba assets/player.html assets/test.mp4 sce_module/libc.prx sce_module/libSceFios2.prx"
 "$pkg" pkg_build pkg.gp4 ..
 "$pkg" pkg_validate "../$content_id.pkg"
 mv "../$content_id.pkg" ../"Orbis-Cinema-PS4-v${version}.pkg"

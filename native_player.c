@@ -211,13 +211,15 @@ static void output_audio(int port, AudioGrain *grain, const AvAudioFrame *frame)
     }
 }
 
-enum PlaybackResult play_native(const PlaybackOutput *output, int network) {
+enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSource source) {
     char path[PATH_SIZE];
-    if (network) {
+    if (source == PLAY_FROM_NETWORK) {
         if (!find_network_source(path)) return PLAYBACK_MISSING;
-    } else {
+    } else if (source == PLAY_FROM_USB) {
         enum PlaybackResult discovery = find_usb_movie(path);
         if (discovery != PLAYBACK_DONE) return discovery;
+    } else {
+        strcpy(path, "/app0/assets/test.mp4");
     }
     show(output, output->first_screen + PLAYBACK_LOADING);
 
