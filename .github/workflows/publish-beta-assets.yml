@@ -1,4 +1,4 @@
-name: Attach 0.0.5 beta downloads
+name: Attach 0.0.6 beta downloads
 on:
   push:
     branches: [attach-beta-assets]
@@ -14,9 +14,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          base="https://raw.githubusercontent.com/$GH_REPO/e549ea816796a79c56ee011b56cf038e383a898e/v0.0.5"
-          for file in Orbis-Cinema-PS4-v0.0.5.pkg movie.mp4 SHA256SUMS.txt; do
+          base="https://raw.githubusercontent.com/$GH_REPO/e5de9dc7016df8f0329fa9509f8a0c885c551917/v0.0.6"
+          for file in Orbis-Cinema-PS4-v0.0.6.pkg movie.mp4 SHA256SUMS.txt; do
             curl --fail --silent --show-error --location "$base/$file" -o "$file"
           done
           sha256sum --check SHA256SUMS.txt
-          gh release upload v0.0.5 Orbis-Cinema-PS4-v0.0.5.pkg movie.mp4 SHA256SUMS.txt
+          gh release upload v0.0.6 Orbis-Cinema-PS4-v0.0.6.pkg movie.mp4 SHA256SUMS.txt
