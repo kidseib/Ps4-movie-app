@@ -71,6 +71,24 @@ static int open_source(int user, int source) {
     return status;
 }
 
+static int playback_error(const PlaybackOutput *output, enum PlaybackResult result, int missing) {
+    if (result == PLAYBACK_DONE) return -1;
+    if (result == PLAYBACK_MISSING) return missing;
+    if (result == PLAYBACK_NO_USB) return USB_NOT_VISIBLE;
+
+    // Artwork for playback errors is stored after the menu frames. Reuse the
+    // error buffer so these messages do not add to VideoOut's buffer count.
+    FILE *art = fopen("/app0/assets/menu.rgba", "rb");
+    if (art) {
+        const size_t bytes = VIDEO_WIDTH * VIDEO_HEIGHT * 4u;
+        const long offset = (long)(ART_COUNT + result - PLAYBACK_INIT_ERROR) * (long)bytes;
+        if (fseek(art, offset, SEEK_SET) == 0)
+            fread(output->frames[VIDEO_ERROR], bytes, 1, art);
+        fclose(art);
+    }
+    return VIDEO_ERROR;
+}
+
 int main(void) {
     sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SYSTEM_SERVICE);
     sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_USER_SERVICE);
@@ -150,7 +168,7 @@ int main(void) {
             previous = input.buttons;
             if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) &&
                 (error < 0 || error == USB_NOT_VISIBLE || error == USB_MISSING)) {
-                error = play_native(&playback, PLAY_TEST_CLIP) == PLAYBACK_ERROR ? VIDEO_ERROR : -1;
+                error = playback_error(&playback, play_native(&playback, PLAY_TEST_CLIP), USB_MISSING);
                 visible = -1;
                 previous = UINT32_MAX;
             } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
@@ -168,9 +186,7 @@ int main(void) {
                 if (selected == USB || selected == NETWORK) {
                     enum PlaybackSource source = selected == USB ? PLAY_FROM_USB : PLAY_FROM_NETWORK;
                     enum PlaybackResult result = play_native(&playback, source);
-                    if (result == PLAYBACK_MISSING) error = selected == USB ? USB_MISSING : URL_MISSING;
-                    else if (result == PLAYBACK_NO_USB) error = USB_NOT_VISIBLE;
-                    else if (result == PLAYBACK_ERROR) error = VIDEO_ERROR;
+                    error = playback_error(&playback, result, selected == USB ? USB_MISSING : URL_MISSING);
                 } else if (browser_module < 0 || open_source(user, selected) < 0) {
                     error = SOURCE_ERROR;
                 }

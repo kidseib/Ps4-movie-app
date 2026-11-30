@@ -27,9 +27,12 @@ screens = [
     ("No readable MP4 found", "The app can see USB. Check that the file ends in .mp4."),
     ("USB drive unavailable", "Reconnect the drive or try the other USB port."),
     ("No network URL found", "Put a direct HTTP(S) MP4 URL in orbis-url.txt on USB."),
-    ("Couldn't play this video", "Try an H.264/AAC MP4. Circle   Return to sources"),
+    ("Couldn't play this video", "Circle   Return to sources"),
     ("Loading video…", "Circle   Return to sources"),
     ("Paused", "Cross   Resume        Circle   Return to sources"),
+    ("Player could not start", "A1   AvPlayer initialization failed. Circle   Back"),
+    ("Player could not open the video", "A2   The source could not be opened. Circle   Back"),
+    ("Player could not display video", "A3   No usable video frame. Circle   Back"),
 ]
 
 with (out / "assets/menu.rgba").open("wb") as raw:

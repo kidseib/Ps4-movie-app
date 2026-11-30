@@ -8,6 +8,8 @@
 #include <orbis/VideoOut.h>
 #include <orbis/libkernel.h>
 #include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -211,6 +213,47 @@ static void output_audio(int port, AudioGrain *grain, const AvAudioFrame *frame)
     }
 }
 
+typedef struct {
+    const char *path;
+    int fd;
+    uint64_t length;
+} LocalMedia;
+
+static int32_t media_close(void *context) {
+    LocalMedia *file = context;
+    if (file->fd < 0) return 0;
+    int rc = close(file->fd);
+    file->fd = -1;
+    return rc;
+}
+
+static int32_t media_open(void *context, const char *name) {
+    (void)name;
+    LocalMedia *file = context;
+    media_close(file);
+    file->fd = open(file->path, O_RDONLY);
+    struct stat info;
+    if (file->fd < 0 || fstat(file->fd, &info) < 0 || !S_ISREG(info.st_mode) || info.st_size <= 0) {
+        media_close(file);
+        return -1;
+    }
+    file->length = (uint64_t)info.st_size;
+    return 0;
+}
+
+static int32_t media_read(void *context, uint8_t *data, uint64_t position, uint32_t size) {
+    const LocalMedia *file = context;
+    if (position >= file->length) return 0;
+    if (size > file->length - position) size = (uint32_t)(file->length - position);
+    if (size > INT32_MAX) size = INT32_MAX;
+    return (int32_t)pread(file->fd, data, size, (off_t)position);
+}
+
+static uint64_t media_size(void *context) {
+    const LocalMedia *file = context;
+    return file->length;
+}
+
 enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSource source) {
     char path[PATH_SIZE];
     if (source == PLAY_FROM_NETWORK) {
@@ -225,9 +268,14 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
 
     static bool av_loaded;
     if (!av_loaded) {
-        if (sceSysmoduleLoadModule(ORBIS_SYSMODULE_AV_PLAYER) < 0) return PLAYBACK_ERROR;
+        const int rc = sceSysmoduleLoadModule(ORBIS_SYSMODULE_AV_PLAYER);
+        if (rc < 0 && sceSysmoduleIsLoaded(ORBIS_SYSMODULE_AV_PLAYER) != 0) {
+            sceKernelDebugOutText(0, "[Orbis Cinema] AvPlayer module: %#x\n", (unsigned)rc);
+            return PLAYBACK_INIT_ERROR;
+        }
         av_loaded = true;
     }
+    LocalMedia file = { .path = path, .fd = -1 };
     AvInit init = {
         .memory = {NULL, allocate, deallocate, allocate_texture, deallocate_texture},
         .priority = 160,
@@ -235,11 +283,25 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
         .autostart = true,
         .language = "en",
     };
+    if (source != PLAY_FROM_NETWORK) {
+        if (media_open(&file, path) < 0) return PLAYBACK_SOURCE_ERROR;
+        init.files.context = &file;
+        init.files.open = media_open;
+        init.files.close = media_close;
+        init.files.read_at = media_read;
+        init.files.size = media_size;
+    }
     AvHandle player = sceAvPlayerInit(&init);
-    if (!player) return PLAYBACK_ERROR;
-    if (sceAvPlayerAddSource(player, path) < 0) {
+    if (!player) {
+        media_close(&file);
+        return PLAYBACK_INIT_ERROR;
+    }
+    int add_result = sceAvPlayerAddSource(player, path);
+    if (add_result < 0) {
+        sceKernelDebugOutText(0, "[Orbis Cinema] AvPlayer source: %#x\n", (unsigned)add_result);
         sceAvPlayerClose(player);
-        return PLAYBACK_ERROR;
+        media_close(&file);
+        return PLAYBACK_SOURCE_ERROR;
     }
 
     sceAudioOutInit();
@@ -299,7 +361,7 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
                 sceAvPlayerGetVideoDataEx(player, &frame)) {
                 int candidate = video_frame == first_video ? first_video + 1 : first_video;
                 if (!draw_video(output->frames[candidate], &frame)) {
-                    result = PLAYBACK_ERROR;
+                    result = PLAYBACK_FRAME_ERROR;
                     break;
                 }
                 show(output, candidate);
@@ -313,7 +375,7 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
 
             if (started && !sceAvPlayerIsActive(player)) break;
             if (now - last_picture > 20000000) {
-                result = PLAYBACK_ERROR;
+                result = PLAYBACK_FRAME_ERROR;
                 break;
             }
             const int buffering = output->first_screen + PLAYBACK_LOADING;
@@ -326,5 +388,6 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
     }
     if (audio >= 0) sceAudioOutClose(audio);
     sceAvPlayerClose(player);
+    media_close(&file);
     return result;
 }
