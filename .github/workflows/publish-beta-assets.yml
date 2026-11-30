@@ -1,0 +1,22 @@
+name: Attach 0.0.3 beta downloads
+on:
+  push:
+    branches: [attach-beta-assets]
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify and attach files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          base="https://raw.githubusercontent.com/$GH_REPO/304a47524414c1b7666dee9b639cde0094f7d271/v0.0.3"
+          for file in Orbis-Cinema-PS4-v0.0.3.pkg movie.mp4 SHA256SUMS.txt; do
+            curl --fail --silent --show-error --location "$base/$file" -o "$file"
+          done
+          sha256sum --check SHA256SUMS.txt
+          gh release upload v0.0.3 Orbis-Cinema-PS4-v0.0.3.pkg movie.mp4 SHA256SUMS.txt
