@@ -6,7 +6,9 @@ Orbis Cinema is an experimental PS4 homebrew launcher for movie websites. Its co
 
 ## Install the beta
 
-1. Download the `.pkg` from [GitHub Releases](../../releases).
+[**Download Orbis Cinema 0.0.1 Beta (.pkg)**](https://raw.githubusercontent.com/kidseib/Ps4-movie-app/52671403c7b499c35a6e2556a5c18101c45fe004/v0.0.1/Orbis-Cinema-PS4-v0.0.1.pkg) · [Release notes](../../releases/tag/v0.0.1)
+
+1. Download the `.pkg` using the link above.
 2. Copy it to the root of an exFAT or FAT32 USB drive.
 3. On a PS4 already set up to run homebrew, install it with your homebrew package installer.
 4. Launch **Orbis Cinema** from the home screen. Use D-pad left or right to select a source, **Cross** to open it, and **Circle** to exit the launcher. Close the browser dialog to return to the source menu.
