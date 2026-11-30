@@ -1,5 +1,6 @@
 #include "native_player.h"
 #include "avplayer_abi.h"
+#include "software_decode.h"
 
 #include <orbis/AudioOut.h>
 #include <orbis/Pad.h>
@@ -300,16 +301,8 @@ static bool get_video_frame(AvHandle player, AvVideoFrame *frame, bool test_fall
     return true;
 }
 
-enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSource source) {
-    char path[PATH_SIZE];
-    if (source == PLAY_FROM_NETWORK) {
-        if (!find_network_source(path)) return PLAYBACK_MISSING;
-    } else if (source == PLAY_FROM_USB) {
-        enum PlaybackResult discovery = find_usb_movie(path);
-        if (discovery != PLAYBACK_DONE) return discovery;
-    } else {
-        strcpy(path, "/app0/assets/test.mp4");
-    }
+static enum PlaybackResult play_avplayer(const PlaybackOutput *output, const char *path,
+                                         enum PlaybackSource source) {
     show(output, output->first_screen + PLAYBACK_LOADING);
 
     static bool av_loaded;
@@ -426,7 +419,7 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
         }
         if (!paused && !waiting_for_source) {
             AvVideoFrame frame = {0};
-            if (get_video_frame(player, &frame, source == PLAY_TEST_CLIP &&
+            if (get_video_frame(player, &frame, source == PLAY_TEST_AVPLAYER &&
                                 now - source_started > 750000)) {
                 frame_failure = PLAYBACK_OUTPUT_ERROR;
                 if (sceVideoOutIsFlipPending(output->video) <= 0) {
@@ -467,5 +460,186 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
     if (audio >= 0) sceAudioOutClose(audio);
     sceAvPlayerClose(player);
     media_close(&file);
+    return result;
+}
+
+typedef struct {
+    const PlaybackOutput *output;
+    uint32_t buttons;
+    bool cancelled, paused, seek_pending;
+    int64_t position, seek_to, clock_pts;
+    uint64_t clock_wall, power_tick;
+    int first_buffer, last_buffer, audio_port;
+    AudioGrain grain;
+} SoftwareSession;
+
+static void software_input(SoftwareSession *session) {
+    const PlaybackOutput *output = session->output;
+    uint64_t now = sceKernelGetProcessTime();
+    if (now - session->power_tick >= 1000000) {
+        sceSystemServicePowerTick();
+        sceSystemServiceTickVideoPlayback();
+        session->power_tick = now;
+    }
+    OrbisPadData pad = {0};
+    if (scePadReadState(output->pad, &pad) < 0 || !pad.connected) {
+        session->buttons = UINT32_MAX;
+        return;
+    }
+    uint32_t pressed = pad.buttons & ~session->buttons;
+    session->buttons = pad.buttons;
+    if (pressed & ORBIS_PAD_BUTTON_CIRCLE) session->cancelled = true;
+    if (session->last_buffer < 0) return;
+    if (pressed & ORBIS_PAD_BUTTON_CROSS) {
+        session->paused = !session->paused;
+        session->clock_wall = 0;
+        session->grain.used = 0;
+        show(output, session->paused ? output->first_screen + PLAYBACK_PAUSED : session->last_buffer);
+    }
+    if (!session->paused && (pressed & (ORBIS_PAD_BUTTON_LEFT | ORBIS_PAD_BUTTON_RIGHT))) {
+        int64_t target = session->position + (pressed & ORBIS_PAD_BUTTON_RIGHT ? 10000000 : -10000000);
+        session->seek_to = target > 0 ? target : 0;
+        session->seek_pending = true;
+    }
+}
+
+static int software_control(void *context, int64_t *seek_us) {
+    SoftwareSession *session = context;
+    do {
+        software_input(session);
+        if (session->cancelled) return -1;
+        if (session->seek_pending) {
+            *seek_us = session->seek_to;
+            session->seek_pending = false;
+            session->clock_wall = 0;
+            session->grain.used = 0;
+            return 1;
+        }
+        if (session->paused) sceKernelUsleep(5000);
+    } while (session->paused);
+    return 0;
+}
+
+static int software_pace(SoftwareSession *session, int64_t pts) {
+    for (;;) {
+        software_input(session);
+        if (session->cancelled || session->seek_pending) return 1;
+        if (!session->paused) {
+            uint64_t now = sceKernelGetProcessTime();
+            if (pts == INT64_MIN) return 0;
+            if (!session->clock_wall) {
+                session->clock_wall = now;
+                session->clock_pts = pts;
+            }
+            int64_t wait = pts - session->clock_pts - (int64_t)(now - session->clock_wall);
+            // Recover from large timestamp discontinuities.
+            if (wait > 5000000) {
+                session->clock_wall = now;
+                session->clock_pts = pts;
+                wait = 0;
+            }
+            if (wait <= 0) return 0;
+        }
+        sceKernelUsleep(2000);
+    }
+}
+
+static int software_video(void *context, const SoftwarePicture *picture, int64_t pts) {
+    SoftwareSession *session = context;
+    if (software_pace(session, pts)) return 1;
+    const int width = picture->width, height = picture->height;
+    if (width <= 0 || width > 4096 || height <= 0 || height > 2160) return -1;
+    const PlaybackOutput *output = session->output;
+    uint64_t deadline = sceKernelGetProcessTime() + 250000;
+    while (sceVideoOutIsFlipPending(output->video) > 0) {
+        software_input(session);
+        if (session->cancelled || session->seek_pending || session->paused) return 1;
+        if (sceKernelGetProcessTime() >= deadline) return -1;
+        sceKernelUsleep(1000);
+    }
+
+    int candidate = session->last_buffer == session->first_buffer ? session->first_buffer + 1 : session->first_buffer;
+    uint32_t *pixels = output->frames[candidate];
+    int out_w = VIDEO_WIDTH, out_h = height * out_w / width;
+    if (out_h > VIDEO_HEIGHT) {
+        out_h = VIDEO_HEIGHT;
+        out_w = width * out_h / height;
+    }
+    if (out_w <= 0 || out_h <= 0) return -1;
+    int x0 = (VIDEO_WIDTH - out_w) / 2, y0 = (VIDEO_HEIGHT - out_h) / 2;
+    if (out_w != VIDEO_WIDTH || out_h != VIDEO_HEIGHT)
+        memset(pixels, 0, VIDEO_WIDTH * VIDEO_HEIGHT * sizeof(*pixels));
+    int column[VIDEO_WIDTH];
+    for (int x = 0; x < out_w; ++x) column[x] = x * width / out_w;
+
+    for (int y = 0; y < out_h; ++y) {
+        int row = y * height / out_h;
+        const uint8_t *luma = picture->planes[0] + (ptrdiff_t)row * picture->stride[0];
+        const uint8_t *u = picture->planes[1] + (ptrdiff_t)(row / 2) * picture->stride[1];
+        const uint8_t *v = picture->planes[2] + (ptrdiff_t)(row / 2) * picture->stride[2];
+        uint32_t *target = pixels + (y + y0) * VIDEO_WIDTH + x0;
+        for (int x = 0; x < out_w; ++x) {
+            int sx = column[x], cb = u[sx / 2] - 128, cr = v[sx / 2] - 128;
+            int yy = picture->full_range ? 256 * luma[sx] : 298 * (luma[sx] - 16);
+            uint32_t r = clamp8((yy + (picture->full_range ? 403 : 459) * cr + 128) >> 8);
+            uint32_t g = clamp8((yy - (picture->full_range ? 48 : 55) * cb -
+                                 (picture->full_range ? 120 : 136) * cr + 128) >> 8);
+            uint32_t b = clamp8((yy + (picture->full_range ? 475 : 541) * cb + 128) >> 8);
+            target[x] = 0xff000000u | (b << 16) | (g << 8) | r;
+        }
+    }
+    if (show(output, candidate) < 0) return -1;
+    session->last_buffer = candidate;
+    if (pts >= 0) session->position = pts;
+    return 0;
+}
+
+static int software_audio(void *context, const int16_t *stereo, int samples, int64_t pts) {
+    SoftwareSession *session = context;
+    if (software_pace(session, pts)) return 1;
+    AvAudioFrame frame = {
+        .data = (const uint8_t *)stereo,
+        .detail.audio = {.channels = 2, .rate = OUTPUT_RATE, .size = (uint32_t)samples * 4}
+    };
+    output_audio(session->audio_port, &session->grain, &frame);
+    return 0;
+}
+
+static enum PlaybackResult play_software(const PlaybackOutput *output, const char *path) {
+    show(output, output->first_screen + PLAYBACK_LOADING);
+    sceAudioOutInit();
+    SoftwareSession session = {
+        .output = output,
+        .buttons = UINT32_MAX,
+        .first_buffer = output->first_screen + PLAYBACK_SCREEN_COUNT,
+        .last_buffer = -1,
+        .audio_port = sceAudioOutOpen(output->user, ORBIS_AUDIO_OUT_PORT_TYPE_MAIN, 0,
+                                     GRAIN, OUTPUT_RATE, ORBIS_AUDIO_OUT_PARAM_FORMAT_S16_STEREO)
+    };
+    SoftwareOutput callbacks = {&session, software_control, software_video,
+                                session.audio_port >= 0 ? software_audio : NULL};
+    int result = software_decode(path, &callbacks);
+    if (session.audio_port >= 0) sceAudioOutClose(session.audio_port);
+    if (result < 0) {
+        sceKernelDebugOutText(0, "[Orbis Cinema] software playback: %d\n", result);
+        return PLAYBACK_SOFTWARE_ERROR;
+    }
+    return PLAYBACK_DONE;
+}
+
+enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSource source) {
+    char path[PATH_SIZE];
+    if (source == PLAY_TEST_CLIP)
+        return play_software(output, "/app0/assets/test.mp4");
+    if (source == PLAY_TEST_AVPLAYER)
+        return play_avplayer(output, "/app0/assets/test.mp4", source);
+    if (source == PLAY_FROM_NETWORK) {
+        if (!find_network_source(path)) return PLAYBACK_MISSING;
+        return play_avplayer(output, path, source);
+    }
+    enum PlaybackResult discovery = find_usb_movie(path);
+    if (discovery != PLAYBACK_DONE) return discovery;
+    enum PlaybackResult result = play_avplayer(output, path, source);
+    if (result >= PLAYBACK_INIT_ERROR) return play_software(output, path);
     return result;
 }

@@ -20,7 +20,8 @@ enum PlaybackResult {
     PLAYBACK_LAYOUT_ERROR,
     PLAYBACK_OUTPUT_ERROR,
     PLAYBACK_READY_ERROR,
-    PLAYBACK_START_ERROR
+    PLAYBACK_START_ERROR,
+    PLAYBACK_SOFTWARE_ERROR
 };
 
 typedef struct {
@@ -32,6 +33,6 @@ typedef struct {
     int64_t *flip;
 } PlaybackOutput;
 
-enum PlaybackSource { PLAY_FROM_USB, PLAY_FROM_NETWORK, PLAY_TEST_CLIP };
+enum PlaybackSource { PLAY_FROM_USB, PLAY_FROM_NETWORK, PLAY_TEST_CLIP, PLAY_TEST_AVPLAYER };
 
 enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSource source);

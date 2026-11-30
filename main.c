@@ -166,9 +166,10 @@ int main(void) {
         if (scePadReadState(pad, &input) >= 0 && input.connected) {
             const uint32_t pressed = input.buttons & ~previous;
             previous = input.buttons;
-            if ((pressed & ORBIS_PAD_BUTTON_TRIANGLE) &&
+            if ((pressed & (ORBIS_PAD_BUTTON_TRIANGLE | ORBIS_PAD_BUTTON_SQUARE)) &&
                 (error < 0 || error == USB_NOT_VISIBLE || error == USB_MISSING)) {
-                error = playback_error(&playback, play_native(&playback, PLAY_TEST_CLIP), USB_MISSING);
+                enum PlaybackSource test = pressed & ORBIS_PAD_BUTTON_TRIANGLE ? PLAY_TEST_CLIP : PLAY_TEST_AVPLAYER;
+                error = playback_error(&playback, play_native(&playback, test), USB_MISSING);
                 visible = -1;
                 previous = UINT32_MAX;
             } else if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {

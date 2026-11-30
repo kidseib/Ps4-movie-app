@@ -17,9 +17,9 @@ This package passed OpenOrbis validation. Launch, controller input and playback 
 
 ## Native playback
 
-Press **Triangle** from the source menu or a USB error screen to play a 20-second test clip bundled inside the app. It runs through the same native player as USB Video and needs no USB drive or network connection. Check for a moving picture and a steady tone.
+Press **Triangle** from the source menu or a USB error screen to play a 20-second bundled clip through the software decoder. Press **Square** to run the same clip through AvPlayer for comparison. Both run in the app with no USB or network connection. Check for a moving picture and a steady tone.
 
-- **USB Video** scans the root of your USB drive for readable MP4 files, including uppercase extensions. It prefers `movie.mp4` when present and otherwise opens the first readable match in drive and filename order. Use an H.264/AAC MP4 to test.
+- **USB Video** scans the root of your USB drive for readable MP4 files, including uppercase extensions. It prefers `movie.mp4` when present and otherwise opens the first readable match in drive and filename order. Use an H.264/AAC MP4 to test. USB playback tries AvPlayer first and starts again with the software decoder if AvPlayer fails.
 - **Network Video** reads the first line of `orbis-url.txt` from the root of a USB drive. Put a direct HTTP or HTTPS MP4 URL there. For a comparison, serve the same test clip from a PC or media server on your LAN. Keep the USB plugged in so the app can read the URL. This route depends on your console's AvPlayer accepting the URL and is experimental.
 - **Cross** pauses or resumes. **Left / Right** seeks in 10-second steps while playing. **Circle** returns to the source menu.
 
@@ -46,6 +46,7 @@ This screen uses the PS4's HTML5 video element without the streaming sites' cata
 | --- | --- |
 | `main.c` | Reads DualShock 4 input, draws the source menu through VideoOut, and opens the chosen URL in the PS4 browser dialog. |
 | `native_player.c` and `avplayer_abi.h` | Open USB files or network URLs with AvPlayer, render the decoded picture via VideoOut, and send PCM audio to AudioOut. |
+| `software_decode.c` | Uses FFmpeg to demux local MP4 and software-decode H.264 and AAC, with seeking and stereo PCM conversion. |
 | `browser.h` | Declares the browser dialog parameters and verifies their layout at compile time. |
 | `player_server.c` and `player.html` | Serve the standalone media page on loopback while Direct Video is open. The browser fetches the media directly from its source. |
 | `art.py` | Generates the 720p menu frames and home-screen icon with Pillow. The image above comes from this generator. |
@@ -56,14 +57,14 @@ The application opens the original websites directly, so the site controls and v
 
 ### Build on Linux
 
-Install Clang, LLD, Python 3 with Pillow, DejaVu Sans fonts, and FFmpeg with libx264 and AAC encoding. Extract [OpenOrbis v0.5.4](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/tag/v0.5.4). Its bundled PkgTool.Core requires OpenSSL 1.1 at runtime. On newer distributions, use a compatible user-space library directory.
+Install Clang, LLD, GNU Make, binutils, curl, Python 3 with Pillow, DejaVu Sans fonts, and host FFmpeg with libx264 and AAC encoding. Extract [OpenOrbis v0.5.4](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/tag/v0.5.4). Its bundled PkgTool.Core requires OpenSSL 1.1 at runtime. On newer distributions, use a compatible user-space library directory.
 
 ```sh
 export OO_PS4_TOOLCHAIN=/absolute/path/to/OpenOrbis/PS4Toolchain
 ./build.sh
 ```
 
-The script writes the validated `.pkg` to `build/`. Set `CLANG` or `LLD` to override the tool paths.
+The script cross-compiles a pinned FFmpeg 7.1.3 build on first use and writes the validated `.pkg` to `build/`. See [third-party notices and rebuild instructions](THIRD_PARTY.md). Set `CLANG` or `LLD` to override the tool paths.
 
 ## Beta versioning
 

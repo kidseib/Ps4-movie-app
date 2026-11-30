@@ -37,6 +37,7 @@ screens = [
     ("Display could not present video", "A5   Circle   Back"),
     ("Source never became ready", "A6   Circle   Back"),
     ("Player could not start the tracks", "A7   Circle   Back"),
+    ("Software playback failed", "S1   Circle   Back"),
 ]
 
 with (out / "assets/menu.rgba").open("wb") as raw:
