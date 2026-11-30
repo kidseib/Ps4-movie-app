@@ -21,13 +21,13 @@ export DOTNET_BUNDLE_EXTRACT_BASE_DIR="${DOTNET_BUNDLE_EXTRACT_BASE_DIR:-$PWD/bu
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 python3 art.py build/stage
 cp player.html build/stage/assets/
-"$clang" --target=x86_64-pc-freebsd12-elf -isysroot "$sdk" -isystem "$sdk/include" \
-    -std=gnu11 -Wall -Wextra -Werror -O2 -fPIC -funwind-tables -c main.c -o build/main.o
-"$clang" --target=x86_64-pc-freebsd12-elf -isysroot "$sdk" -isystem "$sdk/include" \
-    -std=gnu11 -Wall -Wextra -Werror -O2 -fPIC -funwind-tables -c player_server.c -o build/player_server.o
+for source in main player_server native_player; do
+    "$clang" --target=x86_64-pc-freebsd12-elf -isysroot "$sdk" -isystem "$sdk/include" \
+        -std=gnu11 -Wall -Wextra -Werror -O2 -fPIC -funwind-tables -c "$source.c" -o "build/$source.o"
+done
 "$lld" -m elf_x86_64 -pie --script "$sdk/link.x" --eh-frame-hdr -L"$sdk/lib" \
-    -o build/eboot.elf "$sdk/lib/crt1.o" build/main.o build/player_server.o -lc -lkernel -lScePad -lSceVideoOut \
-    -lSceUserService -lSceSysmodule -lSceSystemService -lSceCommonDialog -lSceWebBrowserDialog
+    -o build/eboot.elf "$sdk/lib/crt1.o" build/main.o build/player_server.o build/native_player.o -lc -lkernel -lScePad -lSceVideoOut \
+    -lSceUserService -lSceSysmodule -lSceSystemService -lSceCommonDialog -lSceWebBrowserDialog -lSceAvPlayer -lSceAudioOut
 "$tools/create-fself" -in=build/eboot.elf -out=build/eboot.oelf --eboot=build/stage/eboot.bin \
     --paid 0x3800000000000011
 cp "$sdk/samples/hello_world/sce_sys/about/right.sprx" build/stage/sce_sys/about/

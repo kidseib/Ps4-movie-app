@@ -14,36 +14,52 @@ def font(size, bold=False):
 
 
 sources = [
+    ("USB Video", "movie.mp4"),
+    ("Network Video", "orbis-url.txt"),
     ("CNO Beta", "New interface"),
     ("Fli", "fli.cx"),
-    ("Direct Video", "Open a media URL"),
+    ("Direct Video", "Browser player"),
     ("CNO Classic", "Fallback interface"),
     ("FMHY", "Video directory"),
 ]
+screens = [
+    ("Couldn't open this source", "Circle   Return to sources"),
+    ("No USB movie found", "Put movie.mp4 in the root of the USB drive."),
+    ("No network URL found", "Put a direct HTTP(S) MP4 URL in orbis-url.txt on USB."),
+    ("Couldn't play this video", "Try an H.264/AAC MP4. Circle   Return to sources"),
+    ("Opening video…", "Circle   Return to sources"),
+    ("Waiting for video…", "Circle   Return to sources"),
+    ("Paused", "Cross   Resume        Circle   Return to sources"),
+]
+
 with (out / "assets/menu.rgba").open("wb") as raw:
-    for selected in range(len(sources) + 1):
+    for selected in range(len(sources) + len(screens)):
         image = Image.new("RGBA", (1280, 720), "#10131e")
         draw = ImageDraw.Draw(image)
-        draw.rounded_rectangle((78, 95, 134, 151), radius=12, fill="#80e9d7")
-        draw.polygon([(101, 109), (101, 137), (123, 123)], fill="#10242a")
-        draw.text((78, 174), "Orbis Cinema", font=font(70, True), fill="#f2f4fa")
-        draw.text((81, 268), "Choose a source or open a video", font=font(27), fill="#afb9cf")
-        for index, (name, url) in enumerate(sources):
-            x = 80 + index * 226
-            focused = index == selected
-            draw.rounded_rectangle((x, 343, x + 216, 549), radius=22,
-                                   fill="#1b2e37" if focused else "#1a2030",
-                                   outline="#80e9d7" if focused else "#343e53", width=4 if focused else 2)
-            draw.text((x + 14, 389), name, font=font(26, True), fill="#f2f4fa")
-            draw.text((x + 14, 465), url, font=font(18), fill="#bec9dc")
-        if selected == len(sources):
-            draw.rounded_rectangle((301, 245, 979, 509), radius=22, fill="#242d40",
-                                   outline="#ffb6a0", width=3)
-            draw.text((350, 303), "Couldn't open this source", font=font(31, True), fill="#fff1ea")
-            draw.text((350, 389), "Circle   Return to sources", font=font(25), fill="#f2f4fa")
+        if selected < len(sources):
+            draw.rounded_rectangle((78, 64, 134, 120), radius=12, fill="#80e9d7")
+            draw.polygon([(101, 78), (101, 106), (123, 92)], fill="#10242a")
+            draw.text((78, 136), "Orbis Cinema", font=font(66, True), fill="#f2f4fa")
+            draw.text((81, 225), "Choose a source", font=font(27), fill="#afb9cf")
+            for index, (name, label) in enumerate(sources):
+                x = 80 + index % 4 * 282
+                y = 288 + index // 4 * 145
+                focused = index == selected
+                draw.rounded_rectangle((x, y, x + 268, y + 130), radius=19,
+                                       fill="#1b2e37" if focused else "#1a2030",
+                                       outline="#80e9d7" if focused else "#343e53",
+                                       width=4 if focused else 2)
+                draw.text((x + 18, y + 27), name, font=font(26, True), fill="#f2f4fa")
+                draw.text((x + 18, y + 75), label, font=font(18), fill="#bec9dc")
+            draw.text((80, 622), "D-pad   Choose        Cross   Open / Pause        Left / Right   Seek in video        Circle   Back",
+                      font=font(21), fill="#afb9cf")
         else:
-            draw.text((80, 625), "D-pad   Choose         Cross   Open         Circle   Exit",
-                      font=font(24), fill="#afb9cf")
+            title, detail = screens[selected - len(sources)]
+            draw.text((640, 304), title, font=font(44, True), fill="#f2f4fa", anchor="mm")
+            draw.text((640, 386), detail, font=font(25), fill="#afb9cf", anchor="mm")
+            if selected - len(sources) in (1, 2):
+                draw.text((640, 451), "Circle   Return to sources",
+                          font=font(21), fill="#afb9cf", anchor="mm")
         raw.write(image.tobytes())
         if selected == 0:
             image.convert("RGB").save(out.parent / "preview.png")

@@ -1,4 +1,5 @@
 #include "browser.h"
+#include "native_player.h"
 #include "player_server.h"
 #include <orbis/Pad.h>
 #include <orbis/Sysmodule.h>
@@ -9,14 +10,17 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { WIDTH = 1280, HEIGHT = 720 };
-enum { CNO, FLI, DIRECT_VIDEO, CNO_CLASSIC, FMHY, SOURCE_COUNT };
+enum { USB, NETWORK, CNO, FLI, DIRECT_VIDEO, CNO_CLASSIC, FMHY, SOURCE_COUNT };
+enum { SOURCE_ERROR = SOURCE_COUNT, USB_MISSING, URL_MISSING, VIDEO_ERROR,
+       FIRST_PLAYBACK_SCREEN, ART_COUNT = FIRST_PLAYBACK_SCREEN + PLAYBACK_SCREEN_COUNT,
+       BUFFER_COUNT = ART_COUNT + 2 };
 enum { DEFAULT_MODE = 1, CUSTOM_MODE = 2 };
 enum { EXIT_CONTROL = 1, RELOAD_CONTROL = 2, BACK_CONTROL = 4, FORWARD_CONTROL = 8 };
 
 static const char *const urls[SOURCE_COUNT] = {
-    "https://beta.cno.to/", "https://fli.cx/", PLAYER_URL,
-    "https://cno.to/?classic=1", "https://fmhy.net/video"
+    [CNO] = "https://beta.cno.to/", [FLI] = "https://fli.cx/",
+    [DIRECT_VIDEO] = PLAYER_URL, [CNO_CLASSIC] = "https://cno.to/?classic=1",
+    [FMHY] = "https://fmhy.net/video"
 };
 
 static int show_browser(int user, const char *url) {
@@ -72,6 +76,7 @@ int main(void) {
     sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_USER_SERVICE);
     sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_VIDEO_OUT);
     sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_PAD);
+    sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_AUDIOOUT);
     sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NET);
     sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NETCTL);
     sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SSL);
@@ -96,9 +101,9 @@ int main(void) {
         return 1;
     }
 
-    const size_t frame_size = WIDTH * HEIGHT * 4u;
+    const size_t frame_size = VIDEO_WIDTH * VIDEO_HEIGHT * 4u;
     const size_t alignment = 0x200000;
-    const size_t memory_size = ((frame_size * (SOURCE_COUNT + 1) + alignment - 1) / alignment) * alignment;
+    const size_t memory_size = ((frame_size * BUFFER_COUNT + alignment - 1) / alignment) * alignment;
     off_t memory_offset;
     void *memory = NULL;
     int exit_code = 1;
@@ -111,28 +116,29 @@ int main(void) {
 
     FILE *art = fopen("/app0/assets/menu.rgba", "rb");
     if (!art) goto release_memory;
-    size_t frames_read = fread(memory, frame_size, SOURCE_COUNT + 1, art);
+    size_t frames_read = fread(memory, frame_size, ART_COUNT, art);
     fclose(art);
-    if (frames_read != SOURCE_COUNT + 1) goto release_memory;
+    if (frames_read != ART_COUNT) goto release_memory;
 
-    void *frames[SOURCE_COUNT + 1];
-    for (int i = 0; i <= SOURCE_COUNT; ++i)
+    void *frames[BUFFER_COUNT];
+    for (int i = 0; i < BUFFER_COUNT; ++i)
         frames[i] = (uint8_t *)memory + frame_size * i;
 
     OrbisVideoOutBufferAttribute attribute;
     memset(&attribute, 0, sizeof(attribute));
     sceVideoOutSetBufferAttribute(&attribute, ORBIS_VIDEO_OUT_PIXEL_FORMAT_A8B8G8R8_SRGB,
-        ORBIS_VIDEO_OUT_TILING_MODE_LINEAR, ORBIS_VIDEO_OUT_ASPECT_RATIO_16_9, WIDTH, HEIGHT, WIDTH);
-    if (sceVideoOutRegisterBuffers(video, 0, frames, SOURCE_COUNT + 1, &attribute) < 0)
+        ORBIS_VIDEO_OUT_TILING_MODE_LINEAR, ORBIS_VIDEO_OUT_ASPECT_RATIO_16_9, VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_WIDTH);
+    if (sceVideoOutRegisterBuffers(video, 0, frames, BUFFER_COUNT, &attribute) < 0)
         goto release_memory;
 
-    int selected = CNO;
+    int selected = USB;
     int visible = -1;
     int64_t flip = 1;
     uint32_t previous = UINT32_MAX;
-    int error = 0;
+    int error = -1;
+    const PlaybackOutput playback = {user, pad, video, FIRST_PLAYBACK_SCREEN, frames, &flip};
     for (;;) {
-        int frame = error ? SOURCE_COUNT : selected;
+        int frame = error >= 0 ? error : selected;
         if (visible != frame && sceVideoOutSubmitFlip(video, frame, ORBIS_VIDEO_OUT_FLIP_VSYNC, flip++) >= 0) {
             if (visible < 0) sceSystemServiceHideSplashScreen();
             visible = frame;
@@ -143,14 +149,24 @@ int main(void) {
             const uint32_t pressed = input.buttons & ~previous;
             previous = input.buttons;
             if (pressed & ORBIS_PAD_BUTTON_CIRCLE) {
-                if (!error) break;
-                error = 0;
-            } else if (!error && (pressed & ORBIS_PAD_BUTTON_LEFT)) {
+                if (error < 0) break;
+                error = -1;
+            } else if (error < 0 && (pressed & ORBIS_PAD_BUTTON_LEFT)) {
                 selected = (selected + SOURCE_COUNT - 1) % SOURCE_COUNT;
-            } else if (!error && (pressed & ORBIS_PAD_BUTTON_RIGHT)) {
+            } else if (error < 0 && (pressed & ORBIS_PAD_BUTTON_RIGHT)) {
                 selected = (selected + 1) % SOURCE_COUNT;
-            } else if (!error && (pressed & ORBIS_PAD_BUTTON_CROSS)) {
-                error = browser_module < 0 || open_source(user, selected) < 0;
+            } else if (error < 0 && (pressed & ORBIS_PAD_BUTTON_UP) && selected >= 4) {
+                selected -= 4;
+            } else if (error < 0 && (pressed & ORBIS_PAD_BUTTON_DOWN) && selected + 4 < SOURCE_COUNT) {
+                selected += 4;
+            } else if (error < 0 && (pressed & ORBIS_PAD_BUTTON_CROSS)) {
+                if (selected == USB || selected == NETWORK) {
+                    enum PlaybackResult result = play_native(&playback, selected == NETWORK);
+                    if (result == PLAYBACK_MISSING) error = selected == USB ? USB_MISSING : URL_MISSING;
+                    else if (result == PLAYBACK_ERROR) error = VIDEO_ERROR;
+                } else if (browser_module < 0 || open_source(user, selected) < 0) {
+                    error = SOURCE_ERROR;
+                }
                 visible = -1;
                 previous = UINT32_MAX;
             }

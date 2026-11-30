@@ -1,8 +1,8 @@
 # Orbis Cinema
 
-Orbis Cinema is an experimental PS4 homebrew launcher for movie websites. Its controller-friendly menu opens **CNO Beta**, **Fli**, **CNO Classic**, or the **FMHY video directory** in the console's system browser dialog. CNO Beta is selected at startup.
+Orbis Cinema is an experimental PS4 homebrew video player and website launcher. It plays an MP4 from USB through the PS4's AvPlayer and AudioOut libraries, offers experimental playback of direct network URLs, and opens **CNO Beta**, **Fli**, **CNO Classic**, or the **FMHY video directory** in the console's browser.
 
-![Orbis Cinema launcher artwork showing CNO Beta, Fli, Direct Video, CNO Classic, and FMHY](docs/launcher.png)
+![Orbis Cinema launcher artwork showing USB Video, Network Video, and the website sources](docs/launcher.png)
 
 ## Install the beta
 
@@ -11,9 +11,15 @@ Orbis Cinema is an experimental PS4 homebrew launcher for movie websites. Its co
 1. Open the newest beta and download the PS4 package under **Downloads**.
 2. Copy it to the root of an exFAT or FAT32 USB drive.
 3. On a PS4 already set up to run homebrew, install it with your homebrew package installer.
-4. Launch **Orbis Cinema** from the home screen. Use D-pad left or right to select a source, **Cross** to open it, and **Circle** to exit the launcher. Close the browser dialog to return to the source menu.
+4. Launch **Orbis Cinema** from the home screen. Use the D-pad to select a source, **Cross** to open it, and **Circle** to exit the launcher. Close the browser dialog to return to the source menu.
 
 This package passed OpenOrbis validation. Launch, controller input and playback on a physical PS4 still need testing. Site JavaScript, video playback, seeking and fullscreen depend on the firmware and each site's player.
+
+## Native playback
+
+- **USB Video** opens `movie.mp4` from the root of your USB drive. Start with the 30-second test clip from the beta release, or use an H.264/AAC MP4 of your own with the same filename.
+- **Network Video** reads the first line of `orbis-url.txt` from the root of a USB drive. Put a direct HTTP or HTTPS MP4 URL there. For a comparison, serve the same test clip from a PC or media server on your LAN. Keep the USB plugged in so the app can read the URL. This route depends on your console's AvPlayer accepting the URL and is experimental.
+- **Cross** pauses or resumes. **Left / Right** seeks in 10-second steps while playing. **Circle** returns to the source menu.
 
 ## Direct Video
 
@@ -22,6 +28,9 @@ Choose **Direct Video**, select the URL field, and enter a direct HTTP or HTTPS 
 This screen uses the PS4's HTML5 video element without the streaming sites' catalog and embedded-player scripts. It does not extract streams from CNO, Fli, or other watch pages. Site playback is separate and may still lag.
 
 ## What to test
+
+- Play the test clip from USB. Check for the moving pattern and steady tone, then try pause, resume, both seek directions and returning to the menu. Check whether playback starts again after reopening it.
+- Try the same clip over your LAN with **Network Video**. If the native URL fails, open the same URL in **Direct Video** to compare.
 
 - Launch the app from the home screen and switch between the source cards.
 - Open CNO Beta and try starting a video, seeking and entering fullscreen.
@@ -34,6 +43,7 @@ This screen uses the PS4's HTML5 video element without the streaming sites' cata
 | File | What it does |
 | --- | --- |
 | `main.c` | Reads DualShock 4 input, draws the source menu through VideoOut, and opens the chosen URL in the PS4 browser dialog. |
+| `native_player.c` and `avplayer_abi.h` | Open USB files or network URLs with AvPlayer, render the decoded picture via VideoOut, and send PCM audio to AudioOut. |
 | `browser.h` | Declares the browser dialog parameters and verifies their layout at compile time. |
 | `player_server.c` and `player.html` | Serve the standalone media page on loopback while Direct Video is open. The browser fetches the media directly from its source. |
 | `art.py` | Generates the 720p menu frames and home-screen icon with Pillow. The image above comes from this generator. |
@@ -58,3 +68,5 @@ The script writes the validated `.pkg` to `build/`. Set `CLANG` or `LLD` to over
 Each testing iteration increments the last digit. After `0.0.9` comes `0.1.0`, and after `0.9.9` comes `1.0.0`. Beta tags use the `v` prefix, and GitHub marks the releases as prereleases.
 
 The browser dialog layout follows published [PStream ABI notes](https://github.com/ducky-ux1/PStream/blob/d1430574f48041f74105ea99ee9ff7cf063dd2ad/ps4/include/ps4_web_browser.h). The build uses tools and sample runtime files from [OpenOrbis](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain).
+
+The native player ABI declarations were cross-checked against [shadPS4](https://github.com/shadps4-emu/shadPS4/blob/main/src/core/libraries/avplayer/avplayer.h).
