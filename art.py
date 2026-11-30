@@ -40,7 +40,7 @@ with (out / "assets/menu.rgba").open("wb") as raw:
                       font=font(24), fill="#afb9cf")
         raw.write(image.tobytes())
         if selected == 0:
-            image.convert("RGB").save(out / "preview.png")
+            image.convert("RGB").save(out.parent / "preview.png")
 
 icon = Image.new("RGB", (512, 512), "#10131e")
 draw = ImageDraw.Draw(icon)

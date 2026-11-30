@@ -8,7 +8,13 @@ clang="${CLANG:-clang}"
 lld="${LLD:-ld.lld}"
 title_id=OCIN00001
 content_id=IV0000-OCIN00001_00-ORBISCINEMA00001
-version=01.00
+version="$(<VERSION)"
+if [[ ! "$version" =~ ^([0-9])\.([0-9])\.([0-9])$ ]]; then
+    echo "VERSION must use three single digits, for example 0.0.1" >&2
+    exit 1
+fi
+# PS4 SFO fields use two digits, a dot, and two digits.
+printf -v sfo_version '%02d.%02d' "${BASH_REMATCH[1]}" "$((BASH_REMATCH[2] * 10 + BASH_REMATCH[3]))"
 
 mkdir -p build/stage/sce_sys/about build/stage/sce_module
 export DOTNET_BUNDLE_EXTRACT_BASE_DIR="${DOTNET_BUNDLE_EXTRACT_BASE_DIR:-$PWD/build/dotnet}"
@@ -35,15 +41,15 @@ integer APP_TYPE 1
 integer ATTRIBUTE 0
 integer DOWNLOAD_DATA_SIZE 0
 integer SYSTEM_VER 0
-string APP_VER 8 "$version"
+string APP_VER 8 "$sfo_version"
 string CATEGORY 4 gd
 string CONTENT_ID 48 "$content_id"
 string TITLE 128 "Orbis Cinema"
 string TITLE_ID 12 "$title_id"
-string VERSION 8 "$version"
+string VERSION 8 "$sfo_version"
 
 "$tools/create-gp4" -out=pkg.gp4 --content-id="$content_id" \
     --files="eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_sys/about/right.sprx assets/menu.rgba sce_module/libc.prx sce_module/libSceFios2.prx"
 "$pkg" pkg_build pkg.gp4 ..
 "$pkg" pkg_validate "../$content_id.pkg"
-mv "../$content_id.pkg" ../Orbis-Cinema-PS4-v1.0.0.pkg
+mv "../$content_id.pkg" ../"Orbis-Cinema-PS4-v${version}.pkg"
