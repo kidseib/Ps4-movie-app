@@ -11,53 +11,55 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
 
-enum { PATH_SIZE = 2048, GRAIN = 1024, OUTPUT_RATE = 48000, DIRECT_ALIGNMENT = 0x200000 };
+enum { PATH_SIZE = 2048, GRAIN = 1024, OUTPUT_RATE = 48000, DIRECT_PAGE = 0x4000 };
 
 typedef struct {
+    void *base;
     off_t offset;
     size_t size;
-} TextureHeader;
+} DecoderMemory;
+
+static void *allocate_decoder_memory(uint32_t alignment, uint32_t size, int type) {
+    const size_t align = alignment > DIRECT_PAGE ? alignment : DIRECT_PAGE;
+    if (!size || (align & (align - 1))) return NULL;
+    const size_t length = (align + size + DIRECT_PAGE - 1) & ~(size_t)(DIRECT_PAGE - 1);
+    off_t offset;
+    void *base = NULL;
+    int rc = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(),
+                                           length, align, type, &offset);
+    if (rc >= 0) {
+        rc = sceKernelMapDirectMemory(&base, length,
+             ORBIS_KERNEL_PROT_CPU_RW | ORBIS_KERNEL_PROT_GPU_RW, 0, offset, align);
+        if (rc >= 0 && base) {
+            DecoderMemory *header = (DecoderMemory *)((uint8_t *)base + align) - 1;
+            *header = (DecoderMemory){base, offset, length};
+            return header + 1;
+        }
+        sceKernelReleaseDirectMemory(offset, length);
+    }
+    sceKernelDebugOutText(0, "[Orbis Cinema] decoder memory type %d: %#x\n", type, (unsigned)rc);
+    return NULL;
+}
 
 static void *allocate(void *context, uint32_t alignment, uint32_t size) {
     (void)context;
-    void *memory = NULL;
-    if (alignment < sizeof(void *)) alignment = sizeof(void *);
-    return posix_memalign(&memory, alignment, size) == 0 ? memory : NULL;
-}
-
-static void deallocate(void *context, void *memory) {
-    (void)context;
-    free(memory);
+    return allocate_decoder_memory(alignment, size, ORBIS_KERNEL_WB_ONION);
 }
 
 static void *allocate_texture(void *context, uint32_t alignment, uint32_t size) {
     (void)context;
-    const size_t align = alignment > DIRECT_ALIGNMENT ? alignment : DIRECT_ALIGNMENT;
-    const size_t length = (align + size + DIRECT_ALIGNMENT - 1) & ~(size_t)(DIRECT_ALIGNMENT - 1);
-    off_t offset;
-    void *memory = NULL;
-    if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), length, align,
-                                      ORBIS_KERNEL_WB_ONION, &offset) < 0)
-        return NULL;
-    if (sceKernelMapDirectMemory(&memory, length, ORBIS_KERNEL_PROT_CPU_RW | ORBIS_KERNEL_PROT_GPU_RW,
-                                 0, offset, align) < 0) {
-        sceKernelReleaseDirectMemory(offset, length);
-        return NULL;
-    }
-    TextureHeader *header = (TextureHeader *)((uint8_t *)memory + align) - 1;
-    *header = (TextureHeader){offset, length};
-    return header + 1;
+    return allocate_decoder_memory(alignment, size, ORBIS_KERNEL_WC_GARLIC);
 }
 
-static void deallocate_texture(void *context, void *memory) {
+static void deallocate(void *context, void *memory) {
     (void)context;
     if (!memory) return;
-    TextureHeader header = *((TextureHeader *)memory - 1);
+    DecoderMemory header = *((DecoderMemory *)memory - 1);
+    sceKernelMunmap(header.base, header.size);
     sceKernelReleaseDirectMemory(header.offset, header.size);
 }
 
@@ -122,8 +124,8 @@ static bool find_network_source(char path[PATH_SIZE]) {
     return false;
 }
 
-static void show(const PlaybackOutput *output, int buffer) {
-    sceVideoOutSubmitFlip(output->video, buffer, ORBIS_VIDEO_OUT_FLIP_VSYNC, (*output->flip)++);
+static int show(const PlaybackOutput *output, int buffer) {
+    return sceVideoOutSubmitFlip(output->video, buffer, ORBIS_VIDEO_OUT_FLIP_VSYNC, (*output->flip)++);
 }
 
 static uint32_t clamp8(int value) {
@@ -277,11 +279,11 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
     }
     LocalMedia file = { .path = path, .fd = -1 };
     AvInit init = {
-        .memory = {NULL, allocate, deallocate, allocate_texture, deallocate_texture},
-        .priority = 160,
+        .memory = {NULL, allocate, deallocate, allocate_texture, deallocate},
+        .priority = 0x2bc,
         .buffers = 4,
         .autostart = true,
-        .language = "en",
+        .language = "eng",
     };
     if (source != PLAY_FROM_NETWORK) {
         if (media_open(&file, path) < 0) return PLAYBACK_SOURCE_ERROR;
@@ -316,6 +318,7 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
     bool paused = false, started = false;
     uint64_t last_picture = sceKernelGetProcessTime();
     uint64_t last_tick = last_picture;
+    enum PlaybackResult frame_failure = PLAYBACK_FRAME_ERROR;
 
     for (;;) {
         OrbisPadData pad = {0};
@@ -329,6 +332,7 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
                     paused = !paused;
                     grain.used = 0;
                     last_picture = sceKernelGetProcessTime();
+                    frame_failure = PLAYBACK_FRAME_ERROR;
                     int buffer = paused ? output->first_screen + PLAYBACK_PAUSED : video_frame;
                     show(output, buffer);
                     showing = buffer;
@@ -342,6 +346,7 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
                     if (sceAvPlayerJumpToTime(player, target) >= 0) {
                         grain.used = 0;
                         last_picture = sceKernelGetProcessTime();
+                        frame_failure = PLAYBACK_FRAME_ERROR;
                     }
                 }
             }
@@ -357,17 +362,25 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
         }
         if (!paused) {
             AvVideoFrame frame = {0};
-            if (sceVideoOutIsFlipPending(output->video) == 0 &&
-                sceAvPlayerGetVideoDataEx(player, &frame)) {
-                int candidate = video_frame == first_video ? first_video + 1 : first_video;
-                if (!draw_video(output->frames[candidate], &frame)) {
-                    result = PLAYBACK_FRAME_ERROR;
-                    break;
+            if (sceAvPlayerGetVideoDataEx(player, &frame) && frame.data) {
+                frame_failure = PLAYBACK_OUTPUT_ERROR;
+                if (sceVideoOutIsFlipPending(output->video) <= 0) {
+                    int candidate = video_frame == first_video ? first_video + 1 : first_video;
+                    if (!draw_video(output->frames[candidate], &frame)) {
+                        sceKernelDebugOutText(0, "[Orbis Cinema] frame: %ux%u pitch %u depth %u/%u\n",
+                                              frame.detail.video.width, frame.detail.video.height,
+                                              frame.detail.video.pitch, frame.detail.video.luma_bits,
+                                              frame.detail.video.chroma_bits);
+                        result = PLAYBACK_LAYOUT_ERROR;
+                        break;
+                    }
+                    if (show(output, candidate) >= 0) {
+                        showing = video_frame = candidate;
+                        started = true;
+                        last_picture = now;
+                        frame_failure = PLAYBACK_FRAME_ERROR;
+                    }
                 }
-                show(output, candidate);
-                showing = video_frame = candidate;
-                started = true;
-                last_picture = now;
             }
             AvAudioFrame pcm = {0};
             if (sceAvPlayerGetAudioData(player, &pcm) && audio >= 0)
@@ -375,7 +388,7 @@ enum PlaybackResult play_native(const PlaybackOutput *output, enum PlaybackSourc
 
             if (started && !sceAvPlayerIsActive(player)) break;
             if (now - last_picture > 20000000) {
-                result = PLAYBACK_FRAME_ERROR;
+                result = frame_failure;
                 break;
             }
             const int buffering = output->first_screen + PLAYBACK_LOADING;

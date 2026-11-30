@@ -32,7 +32,9 @@ screens = [
     ("Paused", "Cross   Resume        Circle   Return to sources"),
     ("Player could not start", "A1   AvPlayer initialization failed. Circle   Back"),
     ("Player could not open the video", "A2   The source could not be opened. Circle   Back"),
-    ("Player could not display video", "A3   No usable video frame. Circle   Back"),
+    ("Decoder returned no video frame", "A3   Circle   Back"),
+    ("Unexpected decoded frame layout", "A4   Circle   Back"),
+    ("Display could not present video", "A5   Circle   Back"),
 ]
 
 with (out / "assets/menu.rgba").open("wb") as raw:
